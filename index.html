@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dodge!</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      background: #0b1020;
+      color: #e8ecff;
+    }
+    .wrap { width: min(720px, 92vw); }
+    header { display:flex; justify-content:space-between; align-items:baseline; gap: 12px; }
+    h1 { font-size: 20px; margin: 0 0 8px; letter-spacing: 0.5px; }
+    .hud { display:flex; gap: 14px; font-variant-numeric: tabular-nums; opacity: .9; }
+    .panel {
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 14px;
+      padding: 12px 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      display:block;
+      border-radius: 14px;
+      background: linear-gradient(#101a3a, #070b18);
+      border: 1px solid rgba(255,255,255,.14);
+    }
+    .controls { margin-top: 10px; display:flex; gap: 10px; flex-wrap: wrap; align-items:center; }
+    button {
+      border: 1px solid rgba(255,255,255,.2);
+      background: rgba(255,255,255,.08);
+      color: inherit;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: rgba(255,255,255,.12); }
+    .hint { opacity: .85; font-size: 14px; }
+    .muted { opacity: .7; }
+    a { color: #b8c7ff; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="panel">
+      <div>
+        <h1>Dodge the Blocks</h1>
+        <div class="hint muted">Move: ← → or A / D · Pause: P · Restart: R</div>
+      </div>
+      <div class="hud">
+        <div>Score: <span id="score">0</span></div>
+        <div>Best: <span id="best">0</span></div>
+        <div>Status: <span id="status">Ready</span></div>
+      </div>
+    </header>
+
+    <div class="panel" style="margin-top:12px;">
+      <canvas id="game" width="720" height="420" aria-label="Game canvas"></canvas>
+      <div class="controls">
+        <button id="startBtn">Start</button>
+        <button id="pauseBtn">Pause</button>
+        <button id="restartBtn">Restart</button>
+        <span class="hint">Tip: survive longer as the speed ramps up.</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Setup ----------
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("score");
+    const bestEl = document.getElementById("best");
+    const statusEl = document.getElementById("status");
+
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const rand = (min, max) => Math.random() * (max - min) + min;
+
+    // Local best score
+    const BEST_KEY = "dodge_best_v1";
+    let best = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = best;
+
+    // ---------- Game State ----------
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+
+    let lastTs = 0;
+    let score = 0;
+
+    const player = {
+      w: 44,
+      h: 16,
+      x: W / 2 - 22,
+      y: H - 28,
+      speed: 430, // px/sec
+    };
+
+    let blocks = [];
+    let spawnTimer = 0;
+    let spawnEvery = 0.9; // seconds, will decrease over time
+    let fallSpeed = 160;  // px/sec, will increase over time
+
+    const keys = new Set();
+
+    // ---------- Input ----------
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if (["arrowleft","arrowright","a","d"].includes(k)) e.preventDefault();
+      keys.add(k);
+
+      if (k === "p") togglePause();
+      if (k === "r") reset(true);
+      if (k === " " && !running) start();
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys.delete(e.key.toLowerCase());
+    });
+
+    startBtn.addEventListener("click", start);
+    pauseBtn.addEventListener("click", togglePause);
+    restartBtn.addEventListener("click", () => reset(true));
+
+    // ---------- Helpers ----------
+    function setStatus(text) { statusEl.textContent = text; }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+    function rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function spawnBlock() {
+      const w = rand(24, 70);
+      const h = rand(14, 26);
+      blocks.push({
+        w,
+        h,
+        x: rand(0, W - w),
+        y: -h - 2,
+      });
+    }
+
+    function reset(hard = false) {
+      running = false;
+      paused = false;
+      gameOver = false;
+      lastTs = 0;
+      score = 0;
+      scoreEl.textContent = score;
+
+      player.x = W / 2 - player.w / 2;
+
+      blocks = [];
+      spawnTimer = 0;
+      spawnEvery = 0.9;
+      fallSpeed = 160;
+
+      setStatus("Ready");
+      if (hard) draw(); // show fresh frame immediately
+    }
+
+    function start() {
+      if (running) return;
+      running = true;
+      paused = false;
+      gameOver = false;
+      setStatus("Running");
+      requestAnimationFrame(loop);
+    }
+
+    function togglePause() {
+      if (!running) return;
+      paused = !paused;
+      setStatus(paused ? "Paused" : "Running");
+      if (!paused) requestAnimationFrame(loop);
+    }
+
+    function end() {
+      gameOver = true;
+      running = false;
+      setStatus("Game Over");
+
+      if (score > best) {
+        best = score;
+        localStorage.setItem(BEST_KEY, String(best));
+        bestEl.textContent = best;
+      }
+      draw(); // final frame with overlay
+    }
+
+    // ---------- Main Loop ----------
+    function loop(ts) {
+      if (!running || paused) return;
+
+      const dt = Math.min(0.033, (ts - lastTs) / 1000 || 0); // cap to avoid huge jumps
+      lastTs = ts;
+
+      update(dt);
+      draw();
+
+      if (running) requestAnimationFrame(loop);
+    }
+
+    function update(dt) {
+      // Move player
+      const left = keys.has("arrowleft") || keys.has("a");
+      const right = keys.has("arrowright") || keys.has("d");
+      if (left) player.x -= player.speed * dt;
+      if (right) player.x += player.speed * dt;
+      player.x = clamp(player.x, 0, W - player.w);
+
+      // Difficulty ramps
+      score += Math.floor(dt * 60); // approx 60 points per second
+      scoreEl.textContent = score;
+
+      fallSpeed += 8 * dt; // speed increases slowly
+      spawnEvery = Math.max(0.28, spawnEvery - 0.01 * dt); // spawn interval decreases
+
+      // Spawn blocks
+      spawnTimer += dt;
+      while (spawnTimer >= spawnEvery) {
+        spawnTimer -= spawnEvery;
+        spawnBlock();
+      }
+
+      // Move blocks + collisions
+      for (const b of blocks) b.y += fallSpeed * dt;
+
+      // Remove off-screen
+      blocks = blocks.filter(b => b.y < H + 40);
+
+      // Collision check
+      for (const b of blocks) {
+        if (rectsOverlap(player, b)) {
+          end();
+          return;
+        }
+      }
+    }
+
+    function draw() {
+      // Background stars
+      ctx.clearRect(0, 0, W, H);
+
+      // Slight vignette
+      ctx.fillStyle = "rgba(0,0,0,0.15)";
+      ctx.fillRect(0, 0, W, H);
+
+      // Draw blocks
+      for (const b of blocks) {
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      }
+
+      // Draw player
+      ctx.fillStyle = "rgba(130,170,255,0.98)";
+      ctx.fillRect(player.x, player.y, player.w, player.h);
+
+      // Border
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, W - 2, H - 2);
+
+      // Overlays
+      if (!running && !paused && !gameOver) {
+        overlay("Press Start (or Space)\nDodge as long as you can!");
+      }
+      if (paused) overlay("Paused\nPress P to resume");
+      if (gameOver) overlay(`Game Over\nScore: ${score}\nPress R to restart`);
+    }
+
+    function overlay(text) {
+      ctx.save();
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = "rgba(255,255,255,0.95)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const lines = text.split("\n");
+      const startY = H / 2 - (lines.length - 1) * 16;
+
+      ctx.font = "700 28px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+      ctx.fillText(lines[0], W / 2, startY);
+
+      ctx.font = "500 16px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+      for (let i = 1; i < lines.length; i++) {
+        ctx.fillText(lines[i], W / 2, startY + i * 28);
+      }
+      ctx.restore();
+    }
+
+    // Initial draw
+    reset(true);
+  </script>
+</body>
+</html>
