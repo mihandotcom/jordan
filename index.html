@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dodge!</title>
+  <title>Jordan Sucks</title>
   <style>
     :root { color-scheme: light dark; }
     body {
@@ -47,15 +47,14 @@
     button:hover { background: rgba(255,255,255,.12); }
     .hint { opacity: .85; font-size: 14px; }
     .muted { opacity: .7; }
-    a { color: #b8c7ff; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header class="panel">
       <div>
-        <h1>Dodge the Blocks</h1>
-        <div class="hint muted">Move: ← → or A / D · Pause: P · Restart: R</div>
+        <h1>Jordan Sucks</h1>
+        <div class="hint muted">You are Jordan. Avoid the 🍆. Move: ← → or A / D · Pause: P · Restart: R</div>
       </div>
       <div class="hud">
         <div>Score: <span id="score">0</span></div>
@@ -70,13 +69,12 @@
         <button id="startBtn">Start</button>
         <button id="pauseBtn">Pause</button>
         <button id="restartBtn">Restart</button>
-        <span class="hint">Tip: survive longer as the speed ramps up.</span>
+        <span class="hint">Tip: the eggplants fall faster over time.</span>
       </div>
     </div>
   </div>
 
   <script>
-    // ---------- Setup ----------
     const canvas = document.getElementById("game");
     const ctx = canvas.getContext("2d");
 
@@ -93,12 +91,10 @@
 
     const rand = (min, max) => Math.random() * (max - min) + min;
 
-    // Local best score
-    const BEST_KEY = "dodge_best_v1";
+    const BEST_KEY = "jordan_sucks_best_v1";
     let best = Number(localStorage.getItem(BEST_KEY) || 0);
     bestEl.textContent = best;
 
-    // ---------- Game State ----------
     let running = false;
     let paused = false;
     let gameOver = false;
@@ -106,22 +102,23 @@
     let lastTs = 0;
     let score = 0;
 
-    const player = {
-      w: 44,
-      h: 16,
-      x: W / 2 - 22,
-      y: H - 28,
-      speed: 430, // px/sec
+    // Jordan (player)
+    const jordan = {
+      w: 46,
+      h: 20,
+      x: W / 2 - 23,
+      y: H - 30,
+      speed: 440,
     };
 
-    let blocks = [];
+    // Falling eggplants
+    let eggplants = [];
     let spawnTimer = 0;
-    let spawnEvery = 0.9; // seconds, will decrease over time
-    let fallSpeed = 160;  // px/sec, will increase over time
+    let spawnEvery = 0.9;
+    let fallSpeed = 160;
 
     const keys = new Set();
 
-    // ---------- Input ----------
     window.addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
       if (["arrowleft","arrowright","a","d"].includes(k)) e.preventDefault();
@@ -132,15 +129,12 @@
       if (k === " " && !running) start();
     });
 
-    window.addEventListener("keyup", (e) => {
-      keys.delete(e.key.toLowerCase());
-    });
+    window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
     startBtn.addEventListener("click", start);
     pauseBtn.addEventListener("click", togglePause);
     restartBtn.addEventListener("click", () => reset(true));
 
-    // ---------- Helpers ----------
     function setStatus(text) { statusEl.textContent = text; }
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
@@ -153,14 +147,16 @@
       );
     }
 
-    function spawnBlock() {
-      const w = rand(24, 70);
-      const h = rand(14, 26);
-      blocks.push({
+    function spawnEggplant() {
+      // We'll draw an eggplant emoji; still use a rectangle hitbox.
+      const w = rand(26, 56);
+      const h = w * rand(0.75, 1.05);
+      eggplants.push({
         w,
         h,
         x: rand(0, W - w),
         y: -h - 2,
+        emoji: "🍆",
       });
     }
 
@@ -172,15 +168,15 @@
       score = 0;
       scoreEl.textContent = score;
 
-      player.x = W / 2 - player.w / 2;
+      jordan.x = W / 2 - jordan.w / 2;
 
-      blocks = [];
+      eggplants = [];
       spawnTimer = 0;
       spawnEvery = 0.9;
       fallSpeed = 160;
 
       setStatus("Ready");
-      if (hard) draw(); // show fresh frame immediately
+      if (hard) draw();
     }
 
     function start() {
@@ -209,14 +205,13 @@
         localStorage.setItem(BEST_KEY, String(best));
         bestEl.textContent = best;
       }
-      draw(); // final frame with overlay
+      draw();
     }
 
-    // ---------- Main Loop ----------
     function loop(ts) {
       if (!running || paused) return;
 
-      const dt = Math.min(0.033, (ts - lastTs) / 1000 || 0); // cap to avoid huge jumps
+      const dt = Math.min(0.033, (ts - lastTs) / 1000 || 0);
       lastTs = ts;
 
       update(dt);
@@ -226,59 +221,92 @@
     }
 
     function update(dt) {
-      // Move player
       const left = keys.has("arrowleft") || keys.has("a");
       const right = keys.has("arrowright") || keys.has("d");
-      if (left) player.x -= player.speed * dt;
-      if (right) player.x += player.speed * dt;
-      player.x = clamp(player.x, 0, W - player.w);
+      if (left) jordan.x -= jordan.speed * dt;
+      if (right) jordan.x += jordan.speed * dt;
+      jordan.x = clamp(jordan.x, 0, W - jordan.w);
 
-      // Difficulty ramps
-      score += Math.floor(dt * 60); // approx 60 points per second
+      // Score ~ 60 per second
+      score += Math.floor(dt * 60);
       scoreEl.textContent = score;
 
-      fallSpeed += 8 * dt; // speed increases slowly
-      spawnEvery = Math.max(0.28, spawnEvery - 0.01 * dt); // spawn interval decreases
+      // Difficulty ramps
+      fallSpeed += 8 * dt;
+      spawnEvery = Math.max(0.28, spawnEvery - 0.01 * dt);
 
-      // Spawn blocks
+      // Spawn eggplants
       spawnTimer += dt;
       while (spawnTimer >= spawnEvery) {
         spawnTimer -= spawnEvery;
-        spawnBlock();
+        spawnEggplant();
       }
 
-      // Move blocks + collisions
-      for (const b of blocks) b.y += fallSpeed * dt;
+      // Move eggplants
+      for (const e of eggplants) e.y += fallSpeed * dt;
 
       // Remove off-screen
-      blocks = blocks.filter(b => b.y < H + 40);
+      eggplants = eggplants.filter(e => e.y < H + 60);
 
-      // Collision check
-      for (const b of blocks) {
-        if (rectsOverlap(player, b)) {
+      // Collision
+      for (const e of eggplants) {
+        if (rectsOverlap(jordan, e)) {
           end();
           return;
         }
       }
     }
 
+    function drawJordan() {
+      // Simple character: head + body (cartoony)
+      const x = jordan.x, y = jordan.y, w = jordan.w, h = jordan.h;
+
+      // Body
+      ctx.fillStyle = "rgba(120,200,255,0.95)";
+      ctx.fillRect(x, y, w, h);
+
+      // Head (circle) above body
+      const headR = 10;
+      const headX = x + w / 2;
+      const headY = y - headR + 2;
+
+      ctx.beginPath();
+      ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,230,200,0.98)";
+      ctx.fill();
+
+      // Eyes
+      ctx.fillStyle = "rgba(0,0,0,0.75)";
+      ctx.beginPath(); ctx.arc(headX - 4, headY - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(headX + 4, headY - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+
+      // Name label
+      ctx.font = "700 12px system-ui, -apple-system, Segoe UI, Roboto, Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.fillText("Jordan", headX, y - 14);
+    }
+
+    function drawEggplants() {
+      for (const e of eggplants) {
+        // Draw emoji centered in hitbox
+        ctx.font = `${Math.max(18, e.w)}px system-ui, Apple Color Emoji, Segoe UI Emoji`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(e.emoji, e.x + e.w / 2, e.y + e.h / 2);
+      }
+    }
+
     function draw() {
-      // Background stars
       ctx.clearRect(0, 0, W, H);
 
-      // Slight vignette
+      // Background wash
       ctx.fillStyle = "rgba(0,0,0,0.15)";
       ctx.fillRect(0, 0, W, H);
 
-      // Draw blocks
-      for (const b of blocks) {
-        ctx.fillStyle = "rgba(255,255,255,0.92)";
-        ctx.fillRect(b.x, b.y, b.w, b.h);
-      }
-
-      // Draw player
-      ctx.fillStyle = "rgba(130,170,255,0.98)";
-      ctx.fillRect(player.x, player.y, player.w, player.h);
+      drawEggplants();
+      drawJordan();
 
       // Border
       ctx.strokeStyle = "rgba(255,255,255,0.18)";
@@ -287,7 +315,7 @@
 
       // Overlays
       if (!running && !paused && !gameOver) {
-        overlay("Press Start (or Space)\nDodge as long as you can!");
+        overlay("Press Start (or Space)\nYou are Jordan. Avoid the 🍆!");
       }
       if (paused) overlay("Paused\nPress P to resume");
       if (gameOver) overlay(`Game Over\nScore: ${score}\nPress R to restart`);
@@ -315,7 +343,6 @@
       ctx.restore();
     }
 
-    // Initial draw
     reset(true);
   </script>
 </body>
